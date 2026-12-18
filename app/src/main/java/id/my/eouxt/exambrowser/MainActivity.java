@@ -1,20 +1,30 @@
 package id.my.eouxt.exambrowser;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Color;
-import android.util.TypedValue;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.text.InputType;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -25,8 +35,19 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+
+import java.io.File;
+import java.io.IOException;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -38,6 +59,46 @@ public class MainActivity extends AppCompatActivity {
     private WebView webView;
     private FrameLayout splashOverlay;
     private boolean splashDismissed = false;
+    private boolean isCapturingMedia = false;
+
+    private PermissionRequest pendingPermissionRequest;
+    private ValueCallback<Uri[]> filePathCallback;
+    private Uri cameraPhotoUri;
+
+    private final ActivityResultLauncher<String> requestCameraPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {
+                if (pendingPermissionRequest != null) {
+                    if (isGranted) {
+                        pendingPermissionRequest.grant(pendingPermissionRequest.getResources());
+                    } else {
+                        pendingPermissionRequest.deny();
+                    }
+                    pendingPermissionRequest = null;
+                }
+                if (!isGranted) {
+                    Toast.makeText(this, "Izin kamera ditolak.", Toast.LENGTH_SHORT).show();
+                }
+            });
+
+    private final ActivityResultLauncher<Intent> fileChooserLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                Uri[] results = null;
+                if (filePathCallback != null) {
+                    if (result.getResultCode() == RESULT_OK) {
+                        Intent data = result.getData();
+                        if (data != null && data.getData() != null) {
+                            results = new Uri[]{data.getData()};
+                        } else if (cameraPhotoUri != null) {
+                            results = new Uri[]{cameraPhotoUri};
+                        }
+                    }
+                    filePathCallback.onReceiveValue(results);
+                    filePathCallback = null;
+                }
+                cameraPhotoUri = null;
+                isCapturingMedia = false;
+                enterKioskMode();
+            });
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -59,35 +120,25 @@ public class MainActivity extends AppCompatActivity {
         ));
 
         // Tombol Close App persegi (X) di kanan atas, tepat menutupi tombol logout web
-        final int BTN_SIZE_DP = 36;      // Ubah ukuran persegi (lebar = tinggi)
-        final int TOP_MARGIN_DP = 10;    // Geser vertikal menutupi tombol logout web
-        final int RIGHT_MARGIN_DP = 10;  // Geser horizontal dari tepi kanan
+        final int BTN_SIZE_DP = 36;
+        final int TOP_MARGIN_DP = 10;
+        final int RIGHT_MARGIN_DP = 10;
 
-        int sizePx = (int) TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, BTN_SIZE_DP, getResources().getDisplayMetrics()
-        );
-        int topPx = (int) TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, TOP_MARGIN_DP, getResources().getDisplayMetrics()
-        );
-        int rightPx = (int) TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, RIGHT_MARGIN_DP, getResources().getDisplayMetrics()
-        );
+        int sizePx = dp(BTN_SIZE_DP);
+        int topPx = dp(TOP_MARGIN_DP);
+        int rightPx = dp(RIGHT_MARGIN_DP);
 
         GradientDrawable btnBg = new GradientDrawable();
         btnBg.setShape(GradientDrawable.RECTANGLE);
         btnBg.setColor(Color.parseColor("#E6991B1B"));
-        btnBg.setCornerRadius(
-                TypedValue.applyDimension(
-                        TypedValue.COMPLEX_UNIT_DIP, 4, getResources().getDisplayMetrics()
-                )
-        );
+        btnBg.setCornerRadius(dp(4));
 
         Button btnCloseApp = new Button(this);
         btnCloseApp.setText("✕");
         btnCloseApp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         btnCloseApp.setTextColor(Color.WHITE);
         btnCloseApp.setBackground(btnBg);
-        btnCloseApp.setPadding(0, 0, 0, 0); // Kurangi sisi kiri tanpa sisa ruang
+        btnCloseApp.setPadding(0, 0, 0, 0);
         btnCloseApp.setMinWidth(0);
         btnCloseApp.setMinimumWidth(0);
         btnCloseApp.setMinHeight(0);
@@ -103,7 +154,7 @@ public class MainActivity extends AppCompatActivity {
         btnCloseApp.setOnClickListener(v -> showExitPasswordDialog());
         rootLayout.addView(btnCloseApp, btnParams);
 
-        // Splash screen overlay memakai drawable/splash_logo.png
+        // Splash screen lokal
         splashOverlay = new FrameLayout(this);
         splashOverlay.setBackgroundColor(Color.parseColor("#0F172A"));
 
@@ -112,7 +163,7 @@ public class MainActivity extends AppCompatActivity {
         splashLogo.setAdjustViewBounds(true);
         splashLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
-        FrameLayout.LayoutParams logoParams = new FrameLayout.LayoutParams(420, 420);
+        FrameLayout.LayoutParams logoParams = new FrameLayout.LayoutParams(dp(160), dp(160));
         logoParams.gravity = Gravity.CENTER;
         splashOverlay.addView(splashLogo, logoParams);
 
@@ -122,7 +173,6 @@ public class MainActivity extends AppCompatActivity {
         ));
 
         setContentView(rootLayout);
-
         hideSystemUI();
 
         WebSettings settings = webView.getSettings();
@@ -130,6 +180,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setUserAgentString(settings.getUserAgentString() + " " + CUSTOM_USER_AGENT);
 
         CookieManager.getInstance().setAcceptCookie(true);
@@ -151,19 +202,118 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                dismissSplashDelayed(600);
+                dismissSplashDelayed(500);
             }
         });
 
-        // Fallback agar splash tidak nyangkut jika jaringan lambat
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> {
+                    boolean needsVideo = false;
+                    for (String res : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
+                            needsVideo = true;
+                            break;
+                        }
+                    }
+                    if (!needsVideo) {
+                        request.deny();
+                        return;
+                    }
+                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
+                            == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(request.getResources());
+                    } else {
+                        pendingPermissionRequest = request;
+                        requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA);
+                    }
+                });
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams fileChooserParams) {
+                if (MainActivity.this.filePathCallback != null) {
+                    MainActivity.this.filePathCallback.onReceiveValue(null);
+                }
+                MainActivity.this.filePathCallback = callback;
+
+                if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA);
+                }
+
+                // Lepas sementara Lock Task agar kamera sistem bisa terbuka
+                isCapturingMedia = true;
+                exitKioskMode();
+
+                Intent takePictureIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                if (takePictureIntent.resolveActivity(getPackageManager()) != null) {
+                    File photoFile = createImageFile();
+                    if (photoFile != null) {
+                        cameraPhotoUri = FileProvider.getUriForFile(
+                                MainActivity.this,
+                                getPackageName() + ".fileprovider",
+                                photoFile
+                        );
+                        takePictureIntent.putExtra(MediaStore.EXTRA_OUTPUT, cameraPhotoUri);
+                        takePictureIntent.addFlags(
+                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        );
+
+                        List<ResolveInfo> resInfoList = getPackageManager()
+                                .queryIntentActivities(takePictureIntent, PackageManager.MATCH_DEFAULT_ONLY);
+                        for (ResolveInfo resolveInfo : resInfoList) {
+                            grantUriPermission(
+                                    resolveInfo.activityInfo.packageName,
+                                    cameraPhotoUri,
+                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            );
+                        }
+                    }
+                }
+
+                Intent contentIntent = new Intent(Intent.ACTION_GET_CONTENT);
+                contentIntent.addCategory(Intent.CATEGORY_OPENABLE);
+                contentIntent.setType("image/*");
+
+                Intent chooserIntent = new Intent(Intent.ACTION_CHOOSER);
+                chooserIntent.putExtra(Intent.EXTRA_INTENT, contentIntent);
+                chooserIntent.putExtra(Intent.EXTRA_TITLE, "Ambil Foto Soal");
+                if (cameraPhotoUri != null) {
+                    chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{takePictureIntent});
+                }
+
+                fileChooserLauncher.launch(chooserIntent);
+                return true;
+            }
+        });
+
         new Handler(Looper.getMainLooper()).postDelayed(() -> dismissSplashDelayed(0), 3500);
 
         webView.loadUrl(EXAM_URL);
+        enterKioskMode();
+    }
 
+    private void enterKioskMode() {
         try {
             startLockTask();
         } catch (Exception ignored) {
         }
+    }
+
+    private void exitKioskMode() {
+        try {
+            stopLockTask();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private int dp(int value) {
+        return (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()
+        );
     }
 
     private void dismissSplashDelayed(long delayMs) {
@@ -191,10 +341,7 @@ public class MainActivity extends AppCompatActivity {
                 .setPositiveButton("Keluar", (dialog, which) -> {
                     String enteredPassword = input.getText().toString();
                     if (EXIT_PASSWORD.equals(enteredPassword)) {
-                        try {
-                            stopLockTask();
-                        } catch (Exception ignored) {
-                        }
+                        exitKioskMode();
                         finishAffinity();
                     } else {
                         Toast.makeText(MainActivity.this,
@@ -206,11 +353,20 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        hideSystemUI();
+        if (!isCapturingMedia) {
+            enterKioskMode();
+        }
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             hideSystemUI();
-        } else {
+        } else if (!isCapturingMedia) {
             Toast.makeText(this,
                     "Peringatan: Jangan tinggalkan halaman ujian!",
                     Toast.LENGTH_LONG).show();
@@ -238,6 +394,16 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private File createImageFile() {
+        try {
+            String timeStamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            File storageDir = getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+            return File.createTempFile("CBT_" + timeStamp + "_", ".jpg", storageDir);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
@@ -245,7 +411,7 @@ public class MainActivity extends AppCompatActivity {
             webView.goBack();
         } else {
             Toast.makeText(this,
-                    "Gunakan tombol Close App untuk keluar.",
+                    "Gunakan tombol X untuk keluar.",
                     Toast.LENGTH_SHORT).show();
         }
     }

@@ -2,6 +2,8 @@ package id.my.eouxt.exambrowser;
 
 import android.annotation.SuppressLint;
 import android.graphics.Color;
+import android.util.TypedValue;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -56,22 +58,48 @@ public class MainActivity extends AppCompatActivity {
                 FrameLayout.LayoutParams.MATCH_PARENT
         ));
 
-        // Tombol Close App di pojok kanan atas
+        // Tombol Close App persegi (X) di kanan atas, tepat menutupi tombol logout web
+        final int BTN_SIZE_DP = 36;      // Ubah ukuran persegi (lebar = tinggi)
+        final int TOP_MARGIN_DP = 10;    // Geser vertikal menutupi tombol logout web
+        final int RIGHT_MARGIN_DP = 10;  // Geser horizontal dari tepi kanan
+
+        int sizePx = (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, BTN_SIZE_DP, getResources().getDisplayMetrics()
+        );
+        int topPx = (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, TOP_MARGIN_DP, getResources().getDisplayMetrics()
+        );
+        int rightPx = (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, RIGHT_MARGIN_DP, getResources().getDisplayMetrics()
+        );
+
+        GradientDrawable btnBg = new GradientDrawable();
+        btnBg.setShape(GradientDrawable.RECTANGLE);
+        btnBg.setColor(Color.parseColor("#E6991B1B"));
+        btnBg.setCornerRadius(
+                TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_DIP, 4, getResources().getDisplayMetrics()
+                )
+        );
+
         Button btnCloseApp = new Button(this);
-        btnCloseApp.setText("Close App");
-        btnCloseApp.setTextSize(12);
+        btnCloseApp.setText("✕");
+        btnCloseApp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         btnCloseApp.setTextColor(Color.WHITE);
-        btnCloseApp.setBackgroundColor(Color.parseColor("#CC991B1B"));
-        btnCloseApp.setPadding(24, 12, 24, 12);
+        btnCloseApp.setBackground(btnBg);
+        btnCloseApp.setPadding(0, 0, 0, 0); // Kurangi sisi kiri tanpa sisa ruang
+        btnCloseApp.setMinWidth(0);
+        btnCloseApp.setMinimumWidth(0);
+        btnCloseApp.setMinHeight(0);
+        btnCloseApp.setMinimumHeight(0);
+        btnCloseApp.setIncludeFontPadding(false);
+        btnCloseApp.setGravity(Gravity.CENTER);
         btnCloseApp.setAllCaps(false);
 
-        FrameLayout.LayoutParams btnParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-        );
+        FrameLayout.LayoutParams btnParams = new FrameLayout.LayoutParams(sizePx, sizePx);
         btnParams.gravity = Gravity.TOP | Gravity.END;
-        btnParams.topMargin = 20;
-        btnParams.rightMargin = 20;
+        btnParams.topMargin = topPx;
+        btnParams.rightMargin = rightPx;
         btnCloseApp.setOnClickListener(v -> showExitPasswordDialog());
         rootLayout.addView(btnCloseApp, btnParams);
 

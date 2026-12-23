@@ -21,6 +21,8 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -33,6 +35,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -55,6 +58,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String ALLOWED_HOST = "eouxt.my.id";
     private static final String CUSTOM_USER_AGENT = "ExamBrowserCBTSelo2/1.0";
     private static final String EXIT_PASSWORD = "12345678";
+    private static final long SPLASH_DURATION_MS = 3000;
 
     private WebView webView;
     private FrameLayout splashOverlay;
@@ -154,7 +158,7 @@ public class MainActivity extends AppCompatActivity {
         btnCloseApp.setOnClickListener(v -> showExitPasswordDialog());
         rootLayout.addView(btnCloseApp, btnParams);
 
-        // Splash screen lokal
+        // Splash screen lokal dengan animasi
         splashOverlay = new FrameLayout(this);
         splashOverlay.setBackgroundColor(Color.parseColor("#0F172A"));
 
@@ -167,6 +171,22 @@ public class MainActivity extends AppCompatActivity {
         logoParams.gravity = Gravity.CENTER;
         splashOverlay.addView(splashLogo, logoParams);
 
+        // Info Aplikasi di bagian bawah splash screen
+        TextView splashFooter = new TextView(this);
+        splashFooter.setText("Aplikasi CBTSELO2 V1.1\nDikembangkan oleh Taufik");
+        splashFooter.setTextColor(Color.parseColor("#CBD5E1"));
+        splashFooter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        splashFooter.setGravity(Gravity.CENTER);
+        splashFooter.setLineSpacing(dp(4), 1.0f);
+
+        FrameLayout.LayoutParams footerParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+        );
+        footerParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        footerParams.bottomMargin = dp(40);
+        splashOverlay.addView(splashFooter, footerParams);
+
         rootLayout.addView(splashOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -174,6 +194,9 @@ public class MainActivity extends AppCompatActivity {
 
         setContentView(rootLayout);
         hideSystemUI();
+
+        // Jalankan animasi masuk logo & teks splash
+        startSplashAnimations(splashLogo, splashFooter);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -197,12 +220,6 @@ public class MainActivity extends AppCompatActivity {
                         "Akses ke halaman luar diblokir selama ujian.",
                         Toast.LENGTH_SHORT).show();
                 return true;
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                super.onPageFinished(view, url);
-                dismissSplashDelayed(500);
             }
         });
 
@@ -290,10 +307,77 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        new Handler(Looper.getMainLooper()).postDelayed(() -> dismissSplashDelayed(0), 3500);
+        // Jeda splash screen tepat 3 detik sebelum memudar keluar
+        new Handler(Looper.getMainLooper()).postDelayed(this::dismissSplash, SPLASH_DURATION_MS);
 
         webView.loadUrl(EXAM_URL);
         enterKioskMode();
+    }
+
+    private void startSplashAnimations(ImageView splashLogo, TextView splashFooter) {
+        // Kondisi awal logo: transparan & diperkecil
+        splashLogo.setAlpha(0f);
+        splashLogo.setScaleX(0.4f);
+        splashLogo.setScaleY(0.4f);
+
+        // Kondisi awal teks: transparan & sedikit turun
+        splashFooter.setAlpha(0f);
+        splashFooter.setTranslationY(dp(24));
+
+        // Animasi logo zoom-in memantul halus & fade-in
+        splashLogo.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(1000)
+                .setInterpolator(new OvershootInterpolator(1.2f))
+                .withEndAction(() -> {
+                    // Efek denyut (pulse) lembut saat jeda 3 detik berlangsung
+                    if (!splashDismissed) {
+                        splashLogo.animate()
+                                .scaleX(1.06f)
+                                .scaleY(1.06f)
+                                .setDuration(700)
+                                .setInterpolator(new DecelerateInterpolator())
+                                .withEndAction(() -> {
+                                    if (!splashDismissed) {
+                                        splashLogo.animate()
+                                                .scaleX(1f)
+                                                .scaleY(1f)
+                                                .setDuration(700)
+                                                .setInterpolator(new DecelerateInterpolator())
+                                                .start();
+                                    }
+                                })
+                                .start();
+                    }
+                })
+                .start();
+
+        // Animasi teks meluncur naik & fade-in
+        splashFooter.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(350)
+                .setDuration(800)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+    }
+
+    private void dismissSplash() {
+        if (splashDismissed || splashOverlay == null) {
+            return;
+        }
+        splashDismissed = true;
+        splashOverlay.animate()
+                .alpha(0f)
+                .setDuration(500)
+                .withEndAction(() -> {
+                    if (splashOverlay != null) {
+                        splashOverlay.setVisibility(View.GONE);
+                    }
+                })
+                .start();
     }
 
     private void enterKioskMode() {
@@ -316,22 +400,10 @@ public class MainActivity extends AppCompatActivity {
         );
     }
 
-    private void dismissSplashDelayed(long delayMs) {
-        if (splashDismissed || splashOverlay == null) {
-            return;
-        }
-        splashDismissed = true;
-        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            if (splashOverlay != null) {
-                splashOverlay.setVisibility(View.GONE);
-            }
-        }, delayMs);
-    }
-
     private void showExitPasswordDialog() {
         EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        input.setHint("Masukkan password");
+        input.setHint("Masukkan password 12345678 untuk keluar aplikasi");
         input.setPadding(48, 32, 48, 32);
 
         new AlertDialog.Builder(this)

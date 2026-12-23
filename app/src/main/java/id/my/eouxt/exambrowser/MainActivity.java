@@ -1,11 +1,13 @@
 package id.my.eouxt.exambrowser;
 
 import android.Manifest;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -21,8 +23,8 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -34,7 +36,7 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -44,6 +46,9 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+
+import com.airbnb.lottie.LottieAnimationView;
+import com.airbnb.lottie.LottieDrawable;
 
 import java.io.File;
 import java.io.IOException;
@@ -58,12 +63,22 @@ public class MainActivity extends AppCompatActivity {
     private static final String ALLOWED_HOST = "eouxt.my.id";
     private static final String CUSTOM_USER_AGENT = "ExamBrowserCBTSelo2/1.0";
     private static final String EXIT_PASSWORD = "12345678";
-    private static final long SPLASH_DURATION_MS = 3000;
+
+    // Pengaturan animasi teks mengetik & neon
+    private static final String TYPING_TEXT = "UPT SD NEGERI SELOGABUS 2";
+    private static final long TYPING_START_DELAY_MS = 400;
+    private static final long TYPING_CHAR_DELAY_MS = 85;
+    private static final long NEON_HOLD_DURATION_MS = 1800; // Lama efek neon tampil sebelum zoom masuk
 
     private WebView webView;
     private FrameLayout splashOverlay;
+    private TextView typingTextView;
+    private ValueAnimator neonAnimator;
     private boolean splashDismissed = false;
     private boolean isCapturingMedia = false;
+
+    private final Handler typingHandler = new Handler(Looper.getMainLooper());
+    private int typingIndex = 0;
 
     private PermissionRequest pendingPermissionRequest;
     private ValueCallback<Uri[]> filePathCallback;
@@ -158,24 +173,53 @@ public class MainActivity extends AppCompatActivity {
         btnCloseApp.setOnClickListener(v -> showExitPasswordDialog());
         rootLayout.addView(btnCloseApp, btnParams);
 
-        // Splash screen lokal dengan animasi
+        // Splash screen lokal dengan Lottie + Teks Mengetik + Efek Neon + Zoom In
         splashOverlay = new FrameLayout(this);
         splashOverlay.setBackgroundColor(Color.parseColor("#0F172A"));
 
-        ImageView splashLogo = new ImageView(this);
-        splashLogo.setImageResource(R.drawable.splash_logo);
-        splashLogo.setAdjustViewBounds(true);
-        splashLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        // Wadah tengah untuk Lottie + Teks mengetik
+        LinearLayout centerContainer = new LinearLayout(this);
+        centerContainer.setOrientation(LinearLayout.VERTICAL);
+        centerContainer.setGravity(Gravity.CENTER_HORIZONTAL);
+        centerContainer.setPadding(dp(24), dp(24), dp(24), dp(24));
 
-        FrameLayout.LayoutParams logoParams = new FrameLayout.LayoutParams(dp(160), dp(160));
-        logoParams.gravity = Gravity.CENTER;
-        splashOverlay.addView(splashLogo, logoParams);
+        LottieAnimationView lottieLogo = new LottieAnimationView(this);
+        lottieLogo.setAnimation(R.raw.splash_lottie);
+        lottieLogo.setRepeatCount(LottieDrawable.INFINITE);
+        lottieLogo.playAnimation();
+
+        LinearLayout.LayoutParams lottieParams = new LinearLayout.LayoutParams(dp(180), dp(180));
+        centerContainer.addView(lottieLogo, lottieParams);
+
+        // Teks animasi mengetik di bawah logo (layerType software agar glow neon mulus)
+        typingTextView = new TextView(this);
+        typingTextView.setText("");
+        typingTextView.setTextColor(Color.parseColor("#E2E8F0"));
+        typingTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        typingTextView.setTypeface(Typeface.DEFAULT_BOLD);
+        typingTextView.setGravity(Gravity.CENTER);
+        typingTextView.setLetterSpacing(0.05f);
+        typingTextView.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+
+        LinearLayout.LayoutParams typingParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        typingParams.topMargin = dp(18);
+        centerContainer.addView(typingTextView, typingParams);
+
+        FrameLayout.LayoutParams centerParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+        );
+        centerParams.gravity = Gravity.CENTER;
+        splashOverlay.addView(centerContainer, centerParams);
 
         // Info Aplikasi di bagian bawah splash screen
         TextView splashFooter = new TextView(this);
         splashFooter.setText("Aplikasi CBTSELO2 V1.1\nDikembangkan oleh Taufik");
-        splashFooter.setTextColor(Color.parseColor("#CBD5E1"));
-        splashFooter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        splashFooter.setTextColor(Color.parseColor("#94A3B8"));
+        splashFooter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         splashFooter.setGravity(Gravity.CENTER);
         splashFooter.setLineSpacing(dp(4), 1.0f);
 
@@ -184,7 +228,7 @@ public class MainActivity extends AppCompatActivity {
                 FrameLayout.LayoutParams.WRAP_CONTENT
         );
         footerParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        footerParams.bottomMargin = dp(40);
+        footerParams.bottomMargin = dp(36);
         splashOverlay.addView(splashFooter, footerParams);
 
         rootLayout.addView(splashOverlay, new FrameLayout.LayoutParams(
@@ -195,8 +239,19 @@ public class MainActivity extends AppCompatActivity {
         setContentView(rootLayout);
         hideSystemUI();
 
-        // Jalankan animasi masuk logo & teks splash
-        startSplashAnimations(splashLogo, splashFooter);
+        // Jalankan animasi masuk footer
+        splashFooter.setAlpha(0f);
+        splashFooter.setTranslationY(dp(18));
+        splashFooter.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(250)
+                .setDuration(800)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+
+        // Jalankan animasi mengetik -> Efek Neon -> Zoom-in ke halaman utama
+        startTypingAnimation();
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -307,71 +362,64 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        // Jeda splash screen tepat 3 detik sebelum memudar keluar
-        new Handler(Looper.getMainLooper()).postDelayed(this::dismissSplash, SPLASH_DURATION_MS);
-
         webView.loadUrl(EXAM_URL);
         enterKioskMode();
     }
 
-    private void startSplashAnimations(ImageView splashLogo, TextView splashFooter) {
-        // Kondisi awal logo: transparan & diperkecil
-        splashLogo.setAlpha(0f);
-        splashLogo.setScaleX(0.4f);
-        splashLogo.setScaleY(0.4f);
-
-        // Kondisi awal teks: transparan & sedikit turun
-        splashFooter.setAlpha(0f);
-        splashFooter.setTranslationY(dp(24));
-
-        // Animasi logo zoom-in memantul halus & fade-in
-        splashLogo.animate()
-                .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(1000)
-                .setInterpolator(new OvershootInterpolator(1.2f))
-                .withEndAction(() -> {
-                    // Efek denyut (pulse) lembut saat jeda 3 detik berlangsung
-                    if (!splashDismissed) {
-                        splashLogo.animate()
-                                .scaleX(1.06f)
-                                .scaleY(1.06f)
-                                .setDuration(700)
-                                .setInterpolator(new DecelerateInterpolator())
-                                .withEndAction(() -> {
-                                    if (!splashDismissed) {
-                                        splashLogo.animate()
-                                                .scaleX(1f)
-                                                .scaleY(1f)
-                                                .setDuration(700)
-                                                .setInterpolator(new DecelerateInterpolator())
-                                                .start();
-                                    }
-                                })
-                                .start();
-                    }
-                })
-                .start();
-
-        // Animasi teks meluncur naik & fade-in
-        splashFooter.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setStartDelay(350)
-                .setDuration(800)
-                .setInterpolator(new DecelerateInterpolator())
-                .start();
+    private void startTypingAnimation() {
+        typingIndex = 0;
+        Runnable runnable = new Runnable() {
+            @Override
+            public void run() {
+                if (typingIndex <= TYPING_TEXT.length()) {
+                    typingTextView.setText(TYPING_TEXT.substring(0, typingIndex));
+                    typingIndex++;
+                    typingHandler.postDelayed(this, TYPING_CHAR_DELAY_MS);
+                } else {
+                    // Setelah semua huruf selesai diketik, aktifkan efek neon
+                    startNeonGlowEffect();
+                }
+            }
+        };
+        typingHandler.postDelayed(runnable, TYPING_START_DELAY_MS);
     }
 
-    private void dismissSplash() {
+    private void startNeonGlowEffect() {
+        if (splashDismissed || typingTextView == null) {
+            return;
+        }
+        // Ubah warna teks menjadi putih terang dengan efek pendaran neon cyan
+        typingTextView.setTextColor(Color.parseColor("#E0F2FE"));
+
+        neonAnimator = ValueAnimator.ofFloat(6f, 28f, 12f, 34f, 16f);
+        neonAnimator.setDuration(NEON_HOLD_DURATION_MS);
+        neonAnimator.addUpdateListener(animation -> {
+            float radius = (float) animation.getAnimatedValue();
+            typingTextView.setShadowLayer(radius, 0f, 0f, Color.parseColor("#00E5FF"));
+        });
+        neonAnimator.start();
+
+        // Setelah efek neon selesai dinikmati, zoom-in masuk ke halaman aplikasi utama
+        typingHandler.postDelayed(this::zoomIntoMainApp, NEON_HOLD_DURATION_MS);
+    }
+
+    private void zoomIntoMainApp() {
         if (splashDismissed || splashOverlay == null) {
             return;
         }
         splashDismissed = true;
+        if (neonAnimator != null) {
+            neonAnimator.cancel();
+        }
+        typingHandler.removeCallbacksAndMessages(null);
+
+        // Efek zoom-in ke depan (membesar + memudar) sehingga terasa masuk ke halaman utama
         splashOverlay.animate()
+                .scaleX(1.35f)
+                .scaleY(1.35f)
                 .alpha(0f)
-                .setDuration(500)
+                .setDuration(550)
+                .setInterpolator(new AccelerateInterpolator())
                 .withEndAction(() -> {
                     if (splashOverlay != null) {
                         splashOverlay.setVisibility(View.GONE);

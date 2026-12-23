@@ -33,7 +33,6 @@ configurations.all {
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
-    implementation 'com.airbnb.android:lottie:6.4.0'
     constraints {
         implementation('org.jetbrains.kotlin:kotlin-stdlib:1.8.22') {
             because 'avoid duplicate classes with kotlin-stdlib-jdk7/jdk8'

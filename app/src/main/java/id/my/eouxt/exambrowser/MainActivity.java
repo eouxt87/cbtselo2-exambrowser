@@ -336,7 +336,7 @@ public class MainActivity extends AppCompatActivity {
 
         new AlertDialog.Builder(this)
                 .setTitle("Logout / Close App")
-                .setMessage("Masukkan password untuk keluar dari aplikasi.")
+                .setMessage("Masukkan password "12345678" untuk keluar aplikasi.")
                 .setView(input)
                 .setPositiveButton("Keluar", (dialog, which) -> {
                     String enteredPassword = input.getText().toString();

@@ -25,6 +25,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
@@ -65,7 +66,7 @@ public class MainActivity extends AppCompatActivity {
 
     // Pengaturan animasi teks mengetik & neon
     private static final String TYPING_TEXT = "UPT SD NEGERI SELOGABUS 2";
-    private static final long TYPING_START_DELAY_MS = 400;
+    private static final long TYPING_START_DELAY_MS = 600;
     private static final long TYPING_CHAR_DELAY_MS = 85;
     private static final long NEON_HOLD_DURATION_MS = 1800;
 
@@ -73,6 +74,7 @@ public class MainActivity extends AppCompatActivity {
     private FrameLayout splashOverlay;
     private TextView typingTextView;
     private ValueAnimator neonAnimator;
+    private ValueAnimator ringAnimator;
     private boolean splashDismissed = false;
     private boolean isCapturingMedia = false;
 
@@ -137,7 +139,7 @@ public class MainActivity extends AppCompatActivity {
                 FrameLayout.LayoutParams.MATCH_PARENT
         ));
 
-        // Tombol Close App persegi (X) di kanan atas, tepat menutupi tombol logout web
+        // Tombol Close App persegi (X) di kanan atas
         final int BTN_SIZE_DP = 36;
         final int TOP_MARGIN_DP = 10;
         final int RIGHT_MARGIN_DP = 10;
@@ -172,25 +174,42 @@ public class MainActivity extends AppCompatActivity {
         btnCloseApp.setOnClickListener(v -> showExitPasswordDialog());
         rootLayout.addView(btnCloseApp, btnParams);
 
-        // Splash screen lokal dengan drawable/logo.png + Teks Mengetik + Efek Neon + Zoom In
+        // Splash screen lokal bergaya Lottie (glow ring berdenyut + logo zoom-in + teks mengetik + neon)
         splashOverlay = new FrameLayout(this);
         splashOverlay.setBackgroundColor(Color.parseColor("#0F172A"));
 
-        // Wadah tengah untuk Logo + Teks mengetik
         LinearLayout centerContainer = new LinearLayout(this);
         centerContainer.setOrientation(LinearLayout.VERTICAL);
         centerContainer.setGravity(Gravity.CENTER_HORIZONTAL);
         centerContainer.setPadding(dp(24), dp(24), dp(24), dp(24));
 
+        // Wadah logo dengan lingkaran cahaya bergaya Lottie di belakangnya
+        FrameLayout logoWrapper = new FrameLayout(this);
+        int ringSize = dp(200);
+        LinearLayout.LayoutParams wrapperParams = new LinearLayout.LayoutParams(ringSize, ringSize);
+        wrapperParams.gravity = Gravity.CENTER_HORIZONTAL;
+
+        View glowRing = new View(this);
+        GradientDrawable ringDrawable = new GradientDrawable();
+        ringDrawable.setShape(GradientDrawable.OVAL);
+        ringDrawable.setColor(Color.parseColor("#1A00E5FF"));
+        ringDrawable.setStroke(dp(3), Color.parseColor("#8038BDF8"));
+        glowRing.setBackground(ringDrawable);
+        FrameLayout.LayoutParams ringParams = new FrameLayout.LayoutParams(ringSize, ringSize);
+        ringParams.gravity = Gravity.CENTER;
+        logoWrapper.addView(glowRing, ringParams);
+
         ImageView splashLogo = new ImageView(this);
         splashLogo.setImageResource(R.drawable.logo);
         splashLogo.setAdjustViewBounds(true);
         splashLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        FrameLayout.LayoutParams logoParams = new FrameLayout.LayoutParams(dp(145), dp(145));
+        logoParams.gravity = Gravity.CENTER;
+        logoWrapper.addView(splashLogo, logoParams);
 
-        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(dp(160), dp(160));
-        centerContainer.addView(splashLogo, logoParams);
+        centerContainer.addView(logoWrapper, wrapperParams);
 
-        // Teks animasi mengetik di bawah logo (layerType software agar glow neon mulus)
+        // Teks animasi mengetik di bawah logo
         typingTextView = new TextView(this);
         typingTextView.setText("");
         typingTextView.setTextColor(Color.parseColor("#E2E8F0"));
@@ -204,7 +223,7 @@ public class MainActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        typingParams.topMargin = dp(18);
+        typingParams.topMargin = dp(22);
         centerContainer.addView(typingTextView, typingParams);
 
         FrameLayout.LayoutParams centerParams = new FrameLayout.LayoutParams(
@@ -238,30 +257,10 @@ public class MainActivity extends AppCompatActivity {
         setContentView(rootLayout);
         hideSystemUI();
 
-        // Animasi zoom-in memantul halus pada logo.png
-        splashLogo.setAlpha(0f);
-        splashLogo.setScaleX(0.3f);
-        splashLogo.setScaleY(0.3f);
-        splashLogo.animate()
-                .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(1000)
-                .setInterpolator(new OvershootInterpolator(1.25f))
-                .start();
+        // Jalankan animasi logo bergaya Lottie
+        startLogoLottieStyleAnimation(splashLogo, glowRing, splashFooter);
 
-        // Animasi masuk footer
-        splashFooter.setAlpha(0f);
-        splashFooter.setTranslationY(dp(18));
-        splashFooter.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setStartDelay(250)
-                .setDuration(800)
-                .setInterpolator(new DecelerateInterpolator())
-                .start();
-
-        // Jalankan animasi mengetik -> Efek Neon -> Zoom-in ke halaman utama
+        // Jalankan animasi teks mengetik -> Efek Neon -> Zoom-in ke halaman utama
         startTypingAnimation();
 
         WebSettings settings = webView.getSettings();
@@ -327,7 +326,6 @@ public class MainActivity extends AppCompatActivity {
                     requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA);
                 }
 
-                // Lepas sementara Lock Task agar kamera sistem bisa terbuka
                 isCapturingMedia = true;
                 exitKioskMode();
 
@@ -377,6 +375,44 @@ public class MainActivity extends AppCompatActivity {
         enterKioskMode();
     }
 
+    private void startLogoLottieStyleAnimation(ImageView splashLogo, View glowRing, TextView splashFooter) {
+        // Animasi logo: zoom-in memantul halus
+        splashLogo.setAlpha(0f);
+        splashLogo.setScaleX(0.3f);
+        splashLogo.setScaleY(0.3f);
+        splashLogo.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(1000)
+                .setInterpolator(new OvershootInterpolator(1.3f))
+                .start();
+
+        // Animasi lingkaran cahaya berdenyut lembut (pulse) seperti animasi Lottie
+        ringAnimator = ValueAnimator.ofFloat(0.82f, 1.08f);
+        ringAnimator.setDuration(1200);
+        ringAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        ringAnimator.setRepeatMode(ValueAnimator.REVERSE);
+        ringAnimator.setInterpolator(new LinearInterpolator());
+        ringAnimator.addUpdateListener(anim -> {
+            float scale = (float) anim.getAnimatedValue();
+            glowRing.setScaleX(scale);
+            glowRing.setScaleY(scale);
+        });
+        ringAnimator.start();
+
+        // Animasi teks footer meluncur naik & fade-in
+        splashFooter.setAlpha(0f);
+        splashFooter.setTranslationY(dp(18));
+        splashFooter.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(300)
+                .setDuration(800)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+    }
+
     private void startTypingAnimation() {
         typingIndex = 0;
         Runnable runnable = new Runnable() {
@@ -418,6 +454,9 @@ public class MainActivity extends AppCompatActivity {
         splashDismissed = true;
         if (neonAnimator != null) {
             neonAnimator.cancel();
+        }
+        if (ringAnimator != null) {
+            ringAnimator.cancel();
         }
         typingHandler.removeCallbacksAndMessages(null);
 

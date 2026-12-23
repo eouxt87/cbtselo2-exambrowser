@@ -256,7 +256,7 @@ public class MainActivity extends AppCompatActivity {
 
         // Subjudul singkat
         TextView splashSubtitle = new TextView(this);
-        splashSubtitle.setText("Sistem Ujian Berbasis Komputer");
+        splashSubtitle.setText("Aplikasi Sistem Asesmen Online");
         splashSubtitle.setTextColor(Color.parseColor("#94A3B8"));
         splashSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         splashSubtitle.setLetterSpacing(0.08f);
@@ -627,12 +627,12 @@ public class MainActivity extends AppCompatActivity {
     private void showExitPasswordDialog() {
         EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        input.setHint("Silahkan masukkan password untuk keluar dari aplikasi");
+        input.setHint("Password 12345678");
         input.setPadding(48, 32, 48, 32);
 
         new AlertDialog.Builder(this)
-                .setTitle("Logout / Close App")
-                .setMessage("Password 12345678")
+                .setTitle("Keluar Aplikasi")
+                .setMessage("Silahkan masukkan password untuk keluar dari aplikasi")
                 .setView(input)
                 .setPositiveButton("Keluar", (dialog, which) -> {
                     String enteredPassword = input.getText().toString();
